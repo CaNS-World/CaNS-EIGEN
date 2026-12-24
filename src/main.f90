@@ -612,7 +612,8 @@ program cans
       call updt_rhs_b(['c','c','c'],cbcpre,n,nh_p,is_bound,rhsbp%x,rhsbp%y,rhsbp%z,pp)
       call solver(n,nh_p,ng,is_poisson_fft,arrplanp,product(normfftp(:)), &
                   lambdaxyp,eigvecxp_fwd,eigvecxp_bwd,eigvecyp_fwd,eigvecyp_bwd, &
-                  ap,bp,cp,cbcpre,['c','c','c'],pp,is_dtdma_update_p,ap_d,cp_d,impdiff_mode == impdiff_explicit)
+                  ap,bp,cp,cbcpre,['c','c','c'],all(cbcpre(:,:) /= 'D'),pp, &
+                  is_dtdma_update_p,ap_d,cp_d,impdiff_mode == impdiff_explicit)
       call boundp(cbcpre,n,nh_p,nh_g,bcpre,nb,is_bound,dxc,dyc,dzc,pp)
       call correc(n,nh_v,nh_p,nh_g,dxci,dyci,dzci,dtrk,pp,u,v,w)
       call bounduvw(cbcvel,n,nh_v,nh_g,bcvel,nb,is_bound,dxc,dxf,dyc,dyf,dzc,dzf,u,v,w,.true.,halos_correc(1),halos_correc(2))

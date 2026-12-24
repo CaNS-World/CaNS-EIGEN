@@ -84,7 +84,7 @@ module mod_solve_helmholtz
       call updt_rhs_b(c_or_f,cbc,n,nh,is_bound,rhsbx,rhsby,rhsbz,p,alpha)
       call solver(n,nh,ng,is_fft,arrplan,product(normfft(:))*alphai, &
                   lambdaxy,eigvecx_fwd,eigvecx_bwd,eigvecy_fwd,eigvecy_bwd, &
-                  a,bb,c,cbc,c_or_f,p)
+                  a,bb,c,cbc,c_or_f,.false.,p)
     end select
   end subroutine solve_helmholtz
 end module mod_solve_helmholtz

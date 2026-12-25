@@ -385,7 +385,7 @@ module mod_sanity
     call fillps(n,nh_v,nh_p,nh_g,dxfi,dyfi,dzfi,dti,u,v,w,p)
     call updt_rhs_b(['c','c','c'],cbcpre,n,nh_p,is_bound,rhsbx,rhsby,rhsbz,p)
     call solver(n,nh_p,ng,is_poisson_fft,arrplan,product(normfft(:)),lambdaxy,eigvecx_fwd,eigvecx_bwd,eigvecy_fwd,eigvecy_bwd, &
-                a,b,c,cbcpre,['c','c','c'],p)
+                a,b,c,cbcpre,['c','c','c'],all(cbcpre(:,:) /= 'D'),p)
     call boundp(cbcpre,n,nh_p,nh_g,bcpre,nb,is_bound,dxc,dyc,dzc,p)
     call correc(n,nh_v,nh_p,nh_g,dxci,dyci,dzci,dt,p,u,v,w)
     call bounduvw(cbcvel,n,nh_v,nh_g,bcvel,nb,is_bound,dxc,dxf,dyc,dyf,dzc,dzf,u,v,w,.true.,1,0)

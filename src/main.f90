@@ -156,7 +156,7 @@ program cans
   character(len=4  ) :: chkptnum
   character(len=100) :: filename
   character(len=256) :: fname_save
-  logical :: is_save_tmp
+  logical :: is_save_tmp,is_saved,is_written
   integer :: istat
   type :: arr_ptr
     real(rp), pointer, contiguous , dimension(:,:,:) :: arr
@@ -649,7 +649,8 @@ program cans
       call updt_rhs_b(['c','c','c'],cbcpre,n,nh_p,is_bound,rhsbp%x,rhsbp%y,rhsbp%z,pp)
       call solver(n,nh_p,ng,is_poisson_fft,arrplanp,product(normfftp(:)), &
                   lambdaxyp,eigvecxp_fwd,eigvecxp_bwd,eigvecyp_fwd,eigvecyp_bwd, &
-                  ap,bp,cp,cbcpre,['c','c','c'],pp,is_dtdma_update_p,ap_d,cp_d,impdiff_mode == impdiff_explicit)
+                  ap,bp,cp,cbcpre,['c','c','c'],all(cbcpre(:,:) /= 'D'),pp, &
+                  is_dtdma_update_p,ap_d,cp_d,impdiff_mode == impdiff_explicit)
       call boundp(cbcpre,n,nh_p,nh_g,bcpre,nb,is_bound,dxc,dyc,dzc,pp)
       call correc(n,nh_v,nh_p,nh_g,dxci,dyci,dzci,dtrk,pp,u,v,w)
       call bounduvw(cbcvel,n,nh_v,nh_g,bcvel,nb,is_bound,dxc,dxf,dyc,dyf,dzc,dzf,u,v,w,.true.,halos_correc(1),halos_correc(2))
@@ -780,6 +781,7 @@ program cans
         !$omp target update from(scalars(iscal)%val)
       end do
       is_save_tmp = trim(io_ext) /= '.bp'
+      is_saved = .true.
       do is=1,4+nscal
         fname_save = trim(datadir)//trim(filename)//'_'//trim(c_io_vars(is))//trim(io_ext)
         if(is_save_tmp) fname_save = trim(datadir)//'fld_'//trim(c_io_vars(is))//'.tmp'//trim(io_ext)
@@ -787,22 +789,27 @@ program cans
         case('u')
           call load_one('w',trim(fname_save), &
                         MPI_COMM_WORLD,ng,nh_io(:,is),nh_g,lo,hi,io_vars(is)%arr,trim(c_io_vars(is)),time,istep, &
-                        xf_g,yc_g,zc_g)
+                        xf_g,yc_g,zc_g,is_written=is_written)
         case('v')
           call load_one('w',trim(fname_save), &
                         MPI_COMM_WORLD,ng,nh_io(:,is),nh_g,lo,hi,io_vars(is)%arr,trim(c_io_vars(is)),time,istep, &
-                        xc_g,yf_g,zc_g)
+                        xc_g,yf_g,zc_g,is_written=is_written)
         case('w')
           call load_one('w',trim(fname_save), &
                         MPI_COMM_WORLD,ng,nh_io(:,is),nh_g,lo,hi,io_vars(is)%arr,trim(c_io_vars(is)),time,istep, &
-                        xc_g,yc_g,zf_g)
+                        xc_g,yc_g,zf_g,is_written=is_written)
         case default
           call load_one('w',trim(fname_save), &
                         MPI_COMM_WORLD,ng,nh_io(:,is),nh_g,lo,hi,io_vars(is)%arr,trim(c_io_vars(is)),time,istep, &
-                        xc_g,yc_g,zc_g)
+                        xc_g,yc_g,zc_g,is_written=is_written)
         end select
+        is_saved = is_saved.and.is_written
       end do
-      if(is_save_tmp) then
+      !
+      ! an incomplete checkpoint does not replace the previous one, and its slot is used again by the next one
+      !
+      if(.not.is_saved.and.is_overwrite_save.and.nsaves_max > 0) savecounter = savecounter - 1
+      if(is_saved.and.is_save_tmp) then
         call MPI_BARRIER(MPI_COMM_WORLD,ierr)
         if(myid == 0) then
           do is=1,4+nscal
@@ -812,7 +819,7 @@ program cans
           end do
         end if
       end if
-      if(.not.is_overwrite_save.or.nsaves_max > 0) then
+      if(is_saved.and.(.not.is_overwrite_save.or.nsaves_max > 0)) then
         !
         ! fld_*.<ext> -> last checkpoint file (symbolic link)
         !
@@ -821,13 +828,18 @@ program cans
                          'fld_'//trim(c_io_vars(is))//trim(io_ext))
         end do
       end if
-      if(is_overwrite_save.and.nsaves_max > 0) then
+      if(is_saved.and.is_overwrite_save.and.nsaves_max > 0) then
         var(1) = 1.*istep
         var(2) = time
         var(3) = 1.*savecounter
         call out0d(trim(datadir)//'log_checkpoints.out',3,var)
       end if
-      if(myid == 0) print*, '*** Checkpoint saved at time = ', time, 'time step = ', istep, '. ***'
+      if(is_saved) then
+        if(myid == 0) print*, '*** Checkpoint saved at time = ', time, 'time step = ', istep, '. ***'
+      else
+        if(myid == 0) print*, '*** WARNING: checkpoint not saved at time = ', time, 'time step = ', istep, &
+                              ': files not written completely, previous checkpoint kept. ***'
+      end if
     end if
     if(is_timing) then
       !$acc wait(1)

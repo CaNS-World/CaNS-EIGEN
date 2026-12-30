@@ -398,29 +398,35 @@ module mod_output
                            x_g,y_g,z_g,is_pack)
   end subroutine write_visu_2d
   !
-  subroutine out1d_chan(fname,ng,nh,nh_g,lo,hi,idir,l,dx,dy,dz,z_g,u,v,w) ! e.g. for a channel with streamwise dir in x
+  subroutine out1d_chan(fname,ng,nh,nh_g,lo,hi,idir,l,dxc,dxf,dyc,dyf,zc_g,zf_g,u,v,w) ! e.g. for a channel with streamwise dir in x
+    !
+    ! writes the mean velocity and Reynolds stresses:
+    ! u, v, uu, and vv at the cell centers zc;
+    ! w, ww, and uw at the cell faces zf, with uw interpolated as in the discrete momentum flux
+    !
+    ! columns: zc,zf,u,v,w,uu,vv,ww,uw
+    !
     implicit none
     character(len=*), intent(in) :: fname
     integer , intent(in), dimension(3) :: ng,lo,hi
     integer , intent(in)               :: nh,nh_g
     integer , intent(in) :: idir
     real(rp), intent(in), dimension(3) :: l
-    real(rp), intent(in), dimension(lo(1)-nh_g:) :: dx
-    real(rp), intent(in), dimension(lo(2)-nh_g:) :: dy
-    real(rp), intent(in), dimension(lo(3)-nh_g:) :: dz
-    real(rp), intent(in), dimension(1-nh_g:)     :: z_g
+    real(rp), intent(in), dimension(lo(1)-nh_g:) :: dxc,dxf
+    real(rp), intent(in), dimension(lo(2)-nh_g:) :: dyc,dyf
+    real(rp), intent(in), dimension(1-nh_g:)     :: zc_g,zf_g
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: u,v,w
-    real(rp), allocatable, dimension(:) :: um,vm,wm,u2,v2,w2,uw
+    real(rp), allocatable, dimension(:) :: um,vm,wm,u2,v2,w2,uw,uzf ! uzf: mean u at the z faces
     integer :: i,j,k
     integer :: iunit
     integer :: q
-    real(rp) :: vol,vol_cell
+    real(rp) :: vol
     !
     q = ng(idir)
     select case(idir)
     case(3)
       vol = l(1)*l(2)
-      allocate(um(0:q+1),vm(0:q+1),wm(0:q+1),u2(0:q+1),v2(0:q+1),w2(0:q+1),uw(0:q+1))
+      allocate(um(0:q+1),vm(0:q+1),wm(0:q+1),u2(0:q+1),v2(0:q+1),w2(0:q+1),uw(0:q+1),uzf(0:q+1))
       um(:) = 0.
       vm(:) = 0.
       wm(:) = 0.
@@ -428,18 +434,19 @@ module mod_output
       v2(:) = 0.
       w2(:) = 0.
       uw(:) = 0.
+      uzf(:) = 0.
       do k=lo(3),hi(3)
         do j=lo(2),hi(2)
           do i=lo(1),hi(1)
-            vol_cell = dx(i)*dy(j)
-            um(k) = um(k) + u(i,j,k)*vol_cell
-            vm(k) = vm(k) + v(i,j,k)*vol_cell
-            wm(k) = wm(k) + 0.50*(w(i,j,k-1) + w(i,j,k))*vol_cell
-            u2(k) = u2(k) + u(i,j,k)**2*vol_cell
-            v2(k) = v2(k) + v(i,j,k)**2*vol_cell
-            w2(k) = w2(k) + 0.50*(w(i,j,k)**2+w(i,j,k-1)**2)*vol_cell
-            uw(k) = uw(k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                 (w(i,j,k-1) + w(i,j,k))*vol_cell
+            um(k) = um(k) + u(i,j,k)*dxc(i)*dyf(j)
+            vm(k) = vm(k) + v(i,j,k)*dxf(i)*dyc(j)
+            wm(k) = wm(k) + w(i,j,k)*dxf(i)*dyf(j)
+            u2(k) = u2(k) + u(i,j,k)**2*dxc(i)*dyf(j)
+            v2(k) = v2(k) + v(i,j,k)**2*dxf(i)*dyc(j)
+            w2(k) = w2(k) + w(i,j,k)**2*dxf(i)*dyf(j)
+            uw(k) = uw(k) + 0.25*(u(i,j,k) + u(i,j,k+1))* &
+                                 (w(i,j,k)*dxf(i) + w(i+1,j,k)*dxf(i+1))*dyf(j)
+            uzf(k) = uzf(k) + 0.50*(u(i,j,k) + u(i,j,k+1))*dxc(i)*dyf(j)
           end do
         end do
       end do
@@ -450,6 +457,7 @@ module mod_output
       v2(:) = v2(:)/vol
       w2(:) = w2(:)/vol
       uw(:) = uw(:)/vol
+      uzf(:) = uzf(:)/vol
       call MPI_ALLREDUCE(MPI_IN_PLACE,um(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,vm(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,wm(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
@@ -457,16 +465,17 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,v2(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uw(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uzf(1),ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       u2(:) = u2(:) - um(:)**2
       v2(:) = v2(:) - vm(:)**2
       w2(:) = w2(:) - wm(:)**2
-      uw(:) = uw(:) - um(:)*wm(:)
+      uw(:) = uw(:) - uzf(:)*wm(:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
-          write(iunit,fmt_rp) z_g(k),um(k),vm(k),wm(k), &
-                                     u2(k),v2(k),w2(k), &
-                                     uw(k)
+          write(iunit,fmt_rp) zc_g(k),zf_g(k),um(k),vm(k),wm(k), &
+                                              u2(k),v2(k),w2(k), &
+                                              uw(k)
         end do
         close(iunit)
       end if
@@ -475,7 +484,18 @@ module mod_output
     end select
   end subroutine out1d_chan
   !
-  subroutine out2d_duct(fname,ng,nh,nh_g,lo,hi,idir,l,dx,dy,dz,x_g,y_g,z_g,u,v,w) ! e.g. for a duct
+  subroutine out2d_duct(fname,ng,nh,nh_g,lo,hi,idir,l,dxc,dxf,dyc,dyf, &
+                        xc_g,xf_g,yc_g,yf_g,zc_g,zf_g,u,v,w) ! e.g. for a duct
+    !
+    ! writes the mean velocity and Reynolds stresses:
+    ! the streamwise velocity and its variance at the cell centers;
+    ! the other quantities at the cell faces normal to the cross-stream velocity component,
+    ! with the shear stresses interpolated as in the discrete momentum fluxes
+    !
+    ! columns: xc,xf,zc,zf,u,v,w,uu,vv,ww,vw,uv for idir = 2, with u, uu, and uv at (xf,zc)
+    !                                                         and  w, ww, and vw at (xc,zf);
+    !          yc,yf,zc,zf,u,v,w,uu,vv,ww,uv,uw for idir = 1, with v, vv, and uv at (yf,zc)
+    !                                                         and  w, ww, and uw at (yc,zf)
     !
     implicit none
     character(len=*), intent(in) :: fname
@@ -483,16 +503,16 @@ module mod_output
     integer , intent(in)               :: nh,nh_g
     integer , intent(in) :: idir
     real(rp), intent(in), dimension(3) :: l
-    real(rp), intent(in), dimension(lo(1)-nh_g:) :: dx
-    real(rp), intent(in), dimension(lo(2)-nh_g:) :: dy
-    real(rp), intent(in), dimension(lo(3)-nh_g:) :: dz
-    real(rp), intent(in), dimension(1-nh_g:)     :: x_g,y_g,z_g
+    real(rp), intent(in), dimension(lo(1)-nh_g:) :: dxc,dxf
+    real(rp), intent(in), dimension(lo(2)-nh_g:) :: dyc,dyf
+    real(rp), intent(in), dimension(1-nh_g:)     :: xc_g,xf_g,yc_g,yf_g,zc_g,zf_g
     real(rp), intent(in), dimension(lo(1)-nh:,lo(2)-nh:,lo(3)-nh:) :: u,v,w
-    real(rp), allocatable, dimension(:,:) :: um,vm,wm,u2,v2,w2,uv,uw,vw
+    real(rp), allocatable, dimension(:,:) :: um,vm,wm,u2,v2,w2,uv,uw,vw, &
+                                             uyf,vxf,uzf,vzf
     integer :: i,j,k
     integer :: iunit
     integer :: p,q
-    real(rp) :: vol,vol_cell
+    real(rp) :: vol
     !
     select case(idir) ! streamwise direction
     case(3)
@@ -500,7 +520,8 @@ module mod_output
       vol = l(2)
       p = ng(1)
       q = ng(3)
-      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),vw(p,q))
+      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),vw(p,q), &
+               vxf(p,q),vzf(p,q)) ! mean v at the x and z faces
       !
       um(:,:) = 0.
       vm(:,:) = 0.
@@ -510,20 +531,23 @@ module mod_output
       w2(:,:) = 0.
       uv(:,:) = 0.
       vw(:,:) = 0.
+      vxf(:,:) = 0.
+      vzf(:,:) = 0.
       do k=lo(3),hi(3)
         do i=lo(1),hi(1)
           do j=lo(2),hi(2)
-            vol_cell = dy(j)
-            um(i,k) = um(i,k) + 0.5*(u(i-1,j,k)+u(i,j,k))*vol_cell
-            vm(i,k) = vm(i,k) + v(i,j,k)*vol_cell
-            wm(i,k) = wm(i,k) + 0.5*(w(i,j,k-1)+w(i,j,k))*vol_cell
-            u2(i,k) = u2(i,k) + 0.5*(u(i-1,j,k)**2+u(i,j,k)**2)*vol_cell
-            v2(i,k) = v2(i,k) + v(i,j,k)**2*vol_cell
-            w2(i,k) = w2(i,k) + 0.5*(w(i,j,k-1)**2+w(i,j,k)**2)*vol_cell
-            vw(i,k) = vw(i,k) + 0.25*(v(i,j-1,k) + v(i,j,k))* &
-                                     (w(i,j,k-1) + w(i,j,k))*vol_cell
-            uv(i,k) = uv(i,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (v(i,j-1,k) + v(i,j,k))*vol_cell
+            um(i,k) = um(i,k) + u(i,j,k)*dyf(j)
+            vm(i,k) = vm(i,k) + v(i,j,k)*dyc(j)
+            wm(i,k) = wm(i,k) + w(i,j,k)*dyf(j)
+            u2(i,k) = u2(i,k) + u(i,j,k)**2*dyf(j)
+            v2(i,k) = v2(i,k) + v(i,j,k)**2*dyc(j)
+            w2(i,k) = w2(i,k) + w(i,j,k)**2*dyf(j)
+            vw(i,k) = vw(i,k) + 0.25*(v(i,j,k) + v(i,j,k+1))* &
+                                     (w(i,j,k)*dyf(j) + w(i,j+1,k)*dyf(j+1))
+            uv(i,k) = uv(i,k) + 0.25*(u(i,j,k)*dyf(j) + u(i,j+1,k)*dyf(j+1))* &
+                                     (v(i,j,k) + v(i+1,j,k))
+            vxf(i,k) = vxf(i,k) + 0.5*(v(i,j,k)+v(i+1,j,k))*dyc(j)
+            vzf(i,k) = vzf(i,k) + 0.5*(v(i,j,k)+v(i,j,k+1))*dyc(j)
           end do
         end do
       end do
@@ -535,6 +559,8 @@ module mod_output
       w2(:,:) = w2(:,:)/vol
       uv(:,:) = uv(:,:)/vol
       vw(:,:) = vw(:,:)/vol
+      vxf(:,:) = vxf(:,:)/vol
+      vzf(:,:) = vzf(:,:)/vol
       call MPI_ALLREDUCE(MPI_IN_PLACE,um(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,vm(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,wm(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
@@ -543,18 +569,20 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,vw(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uv(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,vxf(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,vzf(1,1),ng(1)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       u2(:,:) = u2(:,:) - um(:,:)**2
       v2(:,:) = v2(:,:) - vm(:,:)**2
       w2(:,:) = w2(:,:) - wm(:,:)**2
-      vw(:,:) = vw(:,:) - vm(:,:)*wm(:,:)
-      uv(:,:) = uv(:,:) - um(:,:)*vm(:,:)
+      vw(:,:) = vw(:,:) - vzf(:,:)*wm(:,:)
+      uv(:,:) = uv(:,:) - um(:,:)*vxf(:,:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
           do i=1,ng(1)
-            write(iunit,fmt_rp) x_g,z_g(k),um(i,k),vm(i,k),wm(i,k), &
-                                           u2(i,k),v2(i,k),w2(i,k), &
-                                           vw(i,k),uv(i,k)
+            write(iunit,fmt_rp) xc_g(i),xf_g(i),zc_g(k),zf_g(k),um(i,k),vm(i,k),wm(i,k), &
+                                                                u2(i,k),v2(i,k),w2(i,k), &
+                                                                vw(i,k),uv(i,k)
           end do
         end do
         close(iunit)
@@ -563,7 +591,8 @@ module mod_output
       vol = l(1)
       p = ng(2)
       q = ng(3)
-      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),uw(p,q))
+      allocate(um(p,q),vm(p,q),wm(p,q),u2(p,q),v2(p,q),w2(p,q),uv(p,q),uw(p,q), &
+               uyf(p,q),uzf(p,q)) ! mean u at the y and z faces
       !
       um(:,:) = 0.
       vm(:,:) = 0.
@@ -573,20 +602,23 @@ module mod_output
       w2(:,:) = 0.
       uv(:,:) = 0.
       uw(:,:) = 0.
+      uyf(:,:) = 0.
+      uzf(:,:) = 0.
       do k=lo(3),hi(3)
         do j=lo(2),hi(2)
           do i=lo(1),hi(1)
-            vol_cell = dx(i)
-            um(j,k) = um(j,k) + u(i,j,k)*vol_cell
-            vm(j,k) = vm(j,k) + 0.5*(v(i,j-1,k)+v(i,j,k))*vol_cell
-            wm(j,k) = wm(j,k) + 0.5*(w(i,j,k-1)+w(i,j,k))*vol_cell
-            u2(j,k) = u2(j,k) + u(i,j,k)**2*vol_cell
-            v2(j,k) = v2(j,k) + 0.5*(v(i,j-1,k)**2+v(i,j,k)**2)*vol_cell
-            w2(j,k) = w2(j,k) + 0.5*(w(i,j,k-1)**2+w(i,j,k)**2)*vol_cell
-            uv(j,k) = uv(j,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (v(i,j-1,k) + v(i,j,k))*vol_cell
-            uw(j,k) = uw(j,k) + 0.25*(u(i-1,j,k) + u(i,j,k))* &
-                                     (w(i,j,k-1) + w(i,j,k))*vol_cell
+            um(j,k) = um(j,k) + u(i,j,k)*dxc(i)
+            vm(j,k) = vm(j,k) + v(i,j,k)*dxf(i)
+            wm(j,k) = wm(j,k) + w(i,j,k)*dxf(i)
+            u2(j,k) = u2(j,k) + u(i,j,k)**2*dxc(i)
+            v2(j,k) = v2(j,k) + v(i,j,k)**2*dxf(i)
+            w2(j,k) = w2(j,k) + w(i,j,k)**2*dxf(i)
+            uv(j,k) = uv(j,k) + 0.25*(u(i,j,k) + u(i,j+1,k))* &
+                                     (v(i,j,k)*dxf(i) + v(i+1,j,k)*dxf(i+1))
+            uw(j,k) = uw(j,k) + 0.25*(u(i,j,k) + u(i,j,k+1))* &
+                                     (w(i,j,k)*dxf(i) + w(i+1,j,k)*dxf(i+1))
+            uyf(j,k) = uyf(j,k) + 0.5*(u(i,j,k)+u(i,j+1,k))*dxc(i)
+            uzf(j,k) = uzf(j,k) + 0.5*(u(i,j,k)+u(i,j,k+1))*dxc(i)
           end do
         end do
       end do
@@ -598,6 +630,8 @@ module mod_output
       w2(:,:) = w2(:,:)/vol
       uv(:,:) = uv(:,:)/vol
       uw(:,:) = uw(:,:)/vol
+      uyf(:,:) = uyf(:,:)/vol
+      uzf(:,:) = uzf(:,:)/vol
       call MPI_ALLREDUCE(MPI_IN_PLACE,um(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,vm(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,wm(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
@@ -606,18 +640,20 @@ module mod_output
       call MPI_ALLREDUCE(MPI_IN_PLACE,w2(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uv(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       call MPI_ALLREDUCE(MPI_IN_PLACE,uw(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uyf(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
+      call MPI_ALLREDUCE(MPI_IN_PLACE,uzf(1,1),ng(2)*ng(3),MPI_REAL_RP,MPI_SUM,MPI_COMM_WORLD,ierr)
       u2(:,:) = u2(:,:) - um(:,:)**2
       v2(:,:) = v2(:,:) - vm(:,:)**2
       w2(:,:) = w2(:,:) - wm(:,:)**2
-      uv(:,:) = uv(:,:) - um(:,:)*vm(:,:)
-      uw(:,:) = uw(:,:) - um(:,:)*wm(:,:)
+      uv(:,:) = uv(:,:) - uyf(:,:)*vm(:,:)
+      uw(:,:) = uw(:,:) - uzf(:,:)*wm(:,:)
       if(myid == 0) then
         open(newunit=iunit,file=fname)
         do k=1,ng(3)
           do j=1,ng(2)
-            write(iunit,fmt_rp) y_g,z_g(k),um(j,k),vm(j,k),wm(j,k), &
-                                           u2(j,k),v2(j,k),w2(j,k), &
-                                           uv(j,k),uw(j,k)
+            write(iunit,fmt_rp) yc_g(j),yf_g(j),zc_g(k),zf_g(k),um(j,k),vm(j,k),wm(j,k), &
+                                                                u2(j,k),v2(j,k),w2(j,k), &
+                                                                uv(j,k),uw(j,k)
           end do
         end do
         close(iunit)

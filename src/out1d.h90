@@ -34,5 +34,5 @@
   !call out1d(trim(datadir)//'umean_x_fld_'//fldnum//'.out',ng,nh_v,nh_g,lo,hi,1,l,dxc,dyf,dzf,xf_g,yc_g,zc_g,u)
   !call out1d(trim(datadir)//'vmean_x_fld_'//fldnum//'.out',ng,nh_v,nh_g,lo,hi,1,l,dxf,dyc,dzf,xc_g,yf_g,zc_g,v)
   !call out1d(trim(datadir)//'wmean_x_fld_'//fldnum//'.out',ng,nh_v,nh_g,lo,hi,1,l,dxf,dyf,dzc,xc_g,yc_g,zf_g,w)
-  !call out1d_chan(trim(datadir)//'velstats_fld_'//fldnum//'.out',ng,nh_v,nh_g,lo,hi,3,l,dxf,dyf,dzf,zc_g,u,v,w)
+  !call out1d_chan(trim(datadir)//'velstats_fld_'//fldnum//'.out',ng,nh_v,nh_g,lo,hi,3,l,dxc,dxf,dyc,dyf,zc_g,zf_g,u,v,w)
   !call gen_alias(myid,trim(datadir),'umean_z_fld_'//fldnum//'.out','umean_z_now.out')
